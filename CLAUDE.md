@@ -55,12 +55,14 @@ claims that had stopped being true weeks before (see the 2026-10-05 log entry).
   review, and whether New-tier cities belong in its scope · `Inactive`/`Surat`/
   `Ajmer` unmapped values · whether Ahilyanagar needs a hard exclusion · Stage
   Aging nav entry. Full list in Section 13.
-- **Apps Script status mail + auto-retry, 2026-11-29 - committed, awaiting Yash
-  to paste into the live editor.** Every `runDashboardUpdate` run mails
-  yash.k / ashim.g / manas.s @solarsquare.in; a failed step is retried once at
-  11:00 IST (or +2h). See the 0a entry. **The daily trigger must point at
-  `runDashboardUpdate`** - triggers on `runReferralEffort`/`runReferralLeads`
-  directly bypass the mail and retry.
+- **Apps Script status mail + auto-retry LIVE 2026-11-29.** Yash pasted the code
+  and replaced the two old triggers (`runReferralEffort` + `runReferralLeads`)
+  with ONE daily trigger on `runDashboardUpdate`, 9-10 AM IST, Head deployment.
+  Every run mails yash.k / ashim.g / manas.s @solarsquare.in; a failed step is
+  retried once at 11:00 IST (or +2h). See the 0a entry. **Keep the trigger on
+  `runDashboardUpdate`** - a trigger on the individual functions bypasses the
+  mail and retry. Google's own "Notify me daily" failure alert is also on (Yash
+  only), as a backstop for failures before the script can mail.
 - **Digital channel REMOVED and LIVE 2026-11-25** (Yash: unused). Dashboard is
   Referral + Customer App only; `digital_effort.json`/`digital_leads.json` deleted
   from the repo (~41 MB off every page load). Yash pasted the new `.gs` into the
