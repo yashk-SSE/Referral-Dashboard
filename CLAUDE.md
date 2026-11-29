@@ -62,7 +62,11 @@ claims that had stopped being true weeks before (see the 2026-10-05 log entry).
   retried once at 11:00 IST (or +2h). See the 0a entry. **Keep the trigger on
   `runDashboardUpdate`** - a trigger on the individual functions bypasses the
   mail and retry. Google's own "Notify me daily" failure alert is also on (Yash
-  only), as a backstop for failures before the script can mail.
+  only), as a backstop for failures before the script can mail. **First live
+  run 2026-11-29 14:39 IST (manual, which also granted the new permissions):
+  effort 37,684 rows + leads 63,199 rows (28.8 MB) in 3.6 min, "[OK]" mail sent.**
+  The retry path has only been exercised against stubs so far - the first real
+  "[FAILED]" day is its first live test.
 - **Digital channel REMOVED and LIVE 2026-11-25** (Yash: unused). Dashboard is
   Referral + Customer App only; `digital_effort.json`/`digital_leads.json` deleted
   from the repo (~41 MB off every page load). Yash pasted the new `.gs` into the
