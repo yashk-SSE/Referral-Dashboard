@@ -18,10 +18,10 @@ at the top of **Section 0a (Status log)** below. Don't let this section turn
 back into a log: as of 2026-10-05 it had grown to ~1,200 lines and was carrying
 claims that had stopped being true weeks before (see the 2026-10-05 log entry).
 
-### Snapshot, as of 2026-11-25
+### Snapshot, as of 2026-11-29
 
 - **Nothing is pending review or unpushed for the live dashboard** (as of
-  2026-11-25). `origin/main` == local `main`; `index.preview.html` does not exist. The only
+  2026-11-29). `origin/main` == local `main`; `index.preview.html` does not exist. The only
   work-in-progress file is **`signals.preview.html`** (gitignored by
   `*.preview.html`), which Yash has not reviewed yet.
 - **What is live (`index.html`, ~790 KB / ~9,330 lines):**
@@ -39,13 +39,13 @@ claims that had stopped being true weeks before (see the 2026-10-05 log entry).
 - **Cities: 40 across 6 tiers** (Focus 3 · Big 7 · Mid 9 · Small 4 · New 4 ·
   Exp 13). 27 cities + India carry MOP. Guntur and Madurai render all-zero rows
   on purpose (not launched / no volume yet).
-- **Pipelines, all running:** Apps Script v5 (BigQuery -> `data/*.json`, pushes many
-  times a day, now including `scapp_stage`/`scapp_status` dispositions), and
+- **Pipelines, all running:** Apps Script v5 (BigQuery -> `data/*.json`, one daily
+  `runDashboardUpdate` trigger at 9-10 AM IST plus any manual runs, ~3.6 min, now including `scapp_stage`/`scapp_status` dispositions), and
   GitHub Actions `pull_customer_app.yml` (Metabase CSV endpoint, 4x/day, with the
   `check_before_write()` integrity guard). A local clone goes stale within hours:
   **`git pull --rebase origin main` before drawing any conclusion about data.**
-- **`data/` is ~55 MB** (referral_leads 28, customer_app 20, referral_effort 6.6
-  MB, as of 2026-11-25, after the Digital removal and the leads window) and `init()` still loads it with
+- **`data/` is ~57 MB** (referral_leads 29, customer_app 21, referral_effort 6.8
+  MB, as of 2026-11-29, after the Digital removal and the leads window) and `init()` still loads it with
   sequential `await`s; the comment there still says "~10 MB". This is why the
   page loads slowly. The fix (parallel + lazy loading) is scoped but not done
   (Section 13).
@@ -92,6 +92,13 @@ can be stale.** Where a later entry or the snapshot above disagrees, the later
 one wins. On 2026-10-05 several entries were corrected in place where they said
 something was pending that had since shipped; those corrections are marked
 "[Corrected 2026-10-05]".
+
+**2026-11-29 — docs re-checked.** Snapshot date, data sizes (~57 MB), Apps Script
+size (~32 KB) and the README's trigger description refreshed. Note: the `.gs`
+header comment still says total runtime is ~8-9 min and to run by trigger only;
+a full run now takes ~3.6 min (2026-11-29 manual run), so manual runs are fine.
+Left in the script because it is a comment only and editing it would make the
+repo copy differ from what Yash pasted.
 
 **2026-11-29 — Daily status mail + automatic retry added to the Apps Script**
 (Yash: success/fail mail every day to yash.k, ashim.g, manas.s @solarsquare.in;
@@ -1489,13 +1496,13 @@ performance for SolarSquare, a B2C solar company, across **40 Indian cities in 6
 | `.github/workflows/test.yml` | workflow | Trivial — `echo` on manual dispatch only. Not a real test/CI gate. |
 | `.github/workflows/pull_customer_app.yml` | workflow | Customer App auto-pull from Metabase, 4x/day IST (Section 15). |
 | `.github/workflows/update_data.yml` | — | **Deleted** (was the killed Python pipeline's trigger). |
-| `data/` | folder, ~55 MB | 5 JSON files. **Apps Script (BigQuery):** `referral_effort.json`, `referral_leads.json` (rolling ~10-month window). **`build_mop_json.py`:** `referral_mop.json` (current month) + `referral_mop_history.json` (every month since Jul'26). **`pull_customer_app.py`:** `customer_app.json`. |
+| `data/` | folder, ~57 MB | 5 JSON files. **Apps Script (BigQuery):** `referral_effort.json`, `referral_leads.json` (rolling ~10-month window). **`build_mop_json.py`:** `referral_mop.json` (current month) + `referral_mop_history.json` (every month since Jul'26). **`pull_customer_app.py`:** `customer_app.json`. |
 | `scripts/` | folder | `build_mop_json.py` (monthly MOP workbook to JSON), `backfill_mop_history.py` (one-off seed of the history file from git), `pull_customer_app.py` + `customer_app_query.sql` (Customer App pipeline). `hoto_lead_list.sql` is an untracked ad-hoc query. The old `fetch_data.py` was deleted with the killed pipeline. |
 | `index.html` | ~790 KB | The dashboard. ~9,330 lines, single file, everything inline. Referral and Customer App channels (Digital removed 2026-11-25). |
 | `signals.preview.html` | ~90 KB, gitignored | The Signals page, work in progress (Section 0a, 2026-09-08). Becomes `signals.html` once Yash approves it. |
 | `preview-local.bat` | script | Local server on 8743, opening `index.preview.html` (or `index.html`). Calls a bare `python`, which works from Yash's shell but not from Claude's. |
 | `README.md` | — | Was outdated 1-line stub; now kept in sync with this file (see Section 12). |
-| `Referral Dashboard.gs` | ~27 KB | Apps Script v5. Queries BigQuery for the Referral channel (effort + lead-level; Digital removed 2026-11-25), pushes each JSON straight to `main` via GitHub's API. This is the live, authoritative pipeline. **Was never committed to git before 2026-08-03** (existed only in the Apps Script editor / this local copy) — now tracked in the repo so the pipeline source has version history. |
+| `Referral Dashboard.gs` | ~32 KB | Apps Script v5. Queries BigQuery for the Referral channel (effort + lead-level; Digital removed 2026-11-25), mails a daily status summary and retries failed steps once (2026-11-29), pushes each JSON straight to `main` via GitHub's API. This is the live, authoritative pipeline. **Was never committed to git before 2026-08-03** (existed only in the Apps Script editor / this local copy) — now tracked in the repo so the pipeline source has version history. |
 | `referral-dashboard` | 1 byte, no extension | Confirmed: a single newline, no content, no function. Not a config or script. Yash's call (2026-08-03): leave it as-is, no action needed. |
 
 **Note on Section 7 below:** the "Raw_Data_Effort" / "Raw_Lead_Data_updated" Google Sheets
