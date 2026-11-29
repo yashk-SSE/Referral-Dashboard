@@ -55,6 +55,12 @@ claims that had stopped being true weeks before (see the 2026-10-05 log entry).
   review, and whether New-tier cities belong in its scope · `Inactive`/`Surat`/
   `Ajmer` unmapped values · whether Ahilyanagar needs a hard exclusion · Stage
   Aging nav entry. Full list in Section 13.
+- **Apps Script status mail + auto-retry, 2026-11-29 - committed, awaiting Yash
+  to paste into the live editor.** Every `runDashboardUpdate` run mails
+  yash.k / ashim.g / manas.s @solarsquare.in; a failed step is retried once at
+  11:00 IST (or +2h). See the 0a entry. **The daily trigger must point at
+  `runDashboardUpdate`** - triggers on `runReferralEffort`/`runReferralLeads`
+  directly bypass the mail and retry.
 - **Digital channel REMOVED and LIVE 2026-11-25** (Yash: unused). Dashboard is
   Referral + Customer App only; `digital_effort.json`/`digital_leads.json` deleted
   from the repo (~41 MB off every page load). Yash pasted the new `.gs` into the
@@ -80,6 +86,30 @@ can be stale.** Where a later entry or the snapshot above disagrees, the later
 one wins. On 2026-10-05 several entries were corrected in place where they said
 something was pending that had since shipped; those corrections are marked
 "[Corrected 2026-10-05]".
+
+**2026-11-29 — Daily status mail + automatic retry added to the Apps Script**
+(Yash: success/fail mail every day to yash.k, ashim.g, manas.s @solarsquare.in;
+if the 9 AM run fails, re-run at 11 AM with the same mail).
+- `runDashboardUpdate()` now calls `runSteps(['effort','leads'])`, which records
+  each step's status / rows / minutes / error, then `sendStatusMail()` (MailApp,
+  HTML table, links to the dashboard and the Apps Script executions page).
+  Recipients live in `STATUS_RECIPIENTS` at the top of the file.
+- On any failure (first run only) `scheduleRetry()` stores the failed step keys in
+  Script Property `RETRY_STEPS` and creates a one-off trigger for
+  `runDashboardRetry` at **11:00 IST that day, or now + 2h if that is under 15 min
+  away**. The retry deletes its own trigger, re-runs **only the failed steps**, and
+  mails again ("succeeded on retry" / "failed again"). A retry never schedules
+  another retry. Old retry triggers are cleared before a new one is made.
+- **Behaviour change:** an empty BigQuery result used to `Logger.log` and return
+  silently (looked like success); it now throws, so it is reported as a failure.
+  `runEffortData`/`runLeadData` return `{rows}` for the mail.
+- **Verified** by syntax-checking the file in the browser and running the new
+  functions against stubbed `MailApp`/`ScriptApp`/`PropertiesService`: failure
+  mail -> retry trigger for the failed step only -> success-on-retry mail; and a
+  failed retry mails "failed again" with no further trigger.
+- **Needs Yash:** paste into the live editor, approve the two new permissions
+  (send email, manage triggers) on first run, and make sure the daily trigger is
+  on `runDashboardUpdate`.
 
 **2026-11-25 — Digital channel removed (Yash: "not being used").** Everything
 Digital is gone from the dashboard and the pipeline, done in `index.preview.html`

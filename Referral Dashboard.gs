@@ -28,30 +28,127 @@ var GITHUB_REPO  = 'Referral-Dashboard';
 var BQ_PROJECT   = 'presales-442917';
 
 // ============================================================
-// MASTER FUNCTION — Schedule THIS via trigger at 10:30 AM
-// Runs both Referral queries sequentially
+// STATUS MAIL + AUTO-RETRY (added 2026-11-29)
+// Every run of runDashboardUpdate() mails a success/failure summary to
+// STATUS_RECIPIENTS. If any step fails, a one-off retry is scheduled for
+// 11:00 AM IST that day (or 2 hours later if the run was after ~10:45). The
+// retry re-runs ONLY the failed steps, mails again, and never retries itself.
+// Needs two extra permissions the first time it runs (send mail, manage
+// triggers) - Apps Script asks once; approve them.
+// ============================================================
+var STATUS_RECIPIENTS = ['yash.k@solarsquare.in', 'ashim.g@solarsquare.in', 'manas.s@solarsquare.in'];
+var DASHBOARD_URL     = 'https://yashk-sse.github.io/Referral-Dashboard/';
+var RETRY_HANDLER     = 'runDashboardRetry';
+var STEPS = {
+  effort: { label: 'Referral effort (referral_effort.json)', fn: function() { return runEffortData('Referral'); } },
+  leads:  { label: 'Referral leads (referral_leads.json)',   fn: function() { return runLeadData('Referral');   } }
+};
+
+// ============================================================
+// MASTER FUNCTION - the daily time-based trigger calls THIS
 // ============================================================
 function runDashboardUpdate() {
+  runSteps(['effort', 'leads'], false);
+}
+
+// Called only by the one-off trigger that runSteps() creates after a failure.
+function runDashboardRetry() {
+  deleteTriggersFor(RETRY_HANDLER);
+  var props = PropertiesService.getScriptProperties();
+  var steps = (props.getProperty('RETRY_STEPS') || '').split(',').filter(function(k) { return STEPS[k]; });
+  props.deleteProperty('RETRY_STEPS');
+  if (!steps.length) { Logger.log('Retry fired with nothing to retry.'); return; }
+  runSteps(steps, true);
+}
+
+function runSteps(keys, isRetry) {
   Logger.log('========================================');
-  Logger.log('Dashboard Update Started: ' + new Date());
+  Logger.log((isRetry ? 'Dashboard RETRY Started: ' : 'Dashboard Update Started: ') + new Date());
   Logger.log('========================================');
   var start = new Date();
+  var results = keys.map(function(k) {
+    var t0 = new Date(), r = { key: k, label: STEPS[k].label, ok: false, rows: null, error: '' };
+    try {
+      var out = STEPS[k].fn() || {};
+      r.ok = true; r.rows = out.rows;
+    } catch (e) {
+      r.error = e.message;
+      Logger.log('FAILED ' + r.label + ': ' + e.message + '\n' + e.stack);
+    }
+    r.mins = ((new Date() - t0) / 60000).toFixed(1);
+    return r;
+  });
+  Logger.log('All done in ' + ((new Date() - start) / 60000).toFixed(1) + ' minutes');
 
-  try { runReferralEffort(); } catch(e) { Logger.log('❌ Referral Effort FAILED: ' + e.message + '\n' + e.stack); }
-  try { runReferralLeads();  } catch(e) { Logger.log('❌ Referral Leads FAILED: '  + e.message + '\n' + e.stack); }
+  var failed = results.filter(function(r) { return !r.ok; }).map(function(r) { return r.key; });
+  var retryAt = null;
+  if (failed.length && !isRetry) {
+    try { retryAt = scheduleRetry(failed); }
+    catch (e) { Logger.log('Could not schedule retry: ' + e.message); }
+  }
+  sendStatusMail(results, isRetry, retryAt);
+}
 
-  var mins = ((new Date() - start) / 60000).toFixed(1);
-  Logger.log('========================================');
-  Logger.log('All done in ' + mins + ' minutes');
-  Logger.log('========================================');
+function scheduleRetry(failedKeys) {
+  deleteTriggersFor(RETRY_HANDLER);
+  PropertiesService.getScriptProperties().setProperty('RETRY_STEPS', failedKeys.join(','));
+  var now = new Date();
+  var at = new Date(Utilities.formatDate(now, 'Asia/Kolkata', 'yyyy-MM-dd') + 'T11:00:00+05:30');
+  if (at.getTime() - now.getTime() < 15 * 60 * 1000) at = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  ScriptApp.newTrigger(RETRY_HANDLER).timeBased().at(at).create();
+  Logger.log('Retry of [' + failedKeys.join(', ') + '] scheduled for ' + formatDate(at));
+  return at;
+}
+
+function deleteTriggersFor(handler) {
+  ScriptApp.getProjectTriggers().forEach(function(t) {
+    if (t.getHandlerFunction() === handler) ScriptApp.deleteTrigger(t);
+  });
+}
+
+function sendStatusMail(results, isRetry, retryAt) {
+  var ok = results.every(function(r) { return r.ok; });
+  var day = Utilities.formatDate(new Date(), 'Asia/Kolkata', 'dd MMM yyyy');
+  var subject = ok
+    ? '[OK] Referral Dashboard refresh ' + (isRetry ? 'succeeded on retry' : 'succeeded') + ' - ' + day
+    : '[FAILED] Referral Dashboard refresh failed' + (isRetry ? ' again on retry' : '') + ' - ' + day;
+  var esc = function(x) { return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var td = '<td style="padding:4px 10px;border-top:1px solid #e5e7eb';
+  var rows = results.map(function(r) {
+    return '<tr>' + td + '">' + esc(r.label) + '</td>'
+      + td + ';color:' + (r.ok ? '#15803d' : '#b91c1c') + ';font-weight:600">' + (r.ok ? 'OK' : 'FAILED') + '</td>'
+      + td + ';text-align:right">' + (r.rows != null ? Number(r.rows).toLocaleString() : '-') + '</td>'
+      + td + ';text-align:right">' + r.mins + ' min</td>'
+      + td + ';color:#b91c1c">' + esc(r.error.substring(0, 300)) + '</td></tr>';
+  }).join('');
+  var next = '';
+  if (!ok) {
+    if (retryAt) next = '<p>An automatic retry of the failed step(s) is scheduled for <b>' + formatDate(retryAt) + '</b>. Another mail will follow it.</p>';
+    else if (isRetry) next = '<p><b>The retry also failed.</b> There is no further automatic retry - check the Apps Script execution log.</p>';
+    else next = '<p><b>The automatic retry could not be scheduled.</b> Re-run runDashboardUpdate manually.</p>';
+  }
+  var html = '<div style="font-family:Arial,sans-serif;font-size:13px;color:#111">'
+    + '<p>' + (isRetry ? 'Retry run' : 'Scheduled run') + ' finished at ' + formatDate(new Date()) + '.</p>'
+    + '<table style="border-collapse:collapse;border:1px solid #e5e7eb"><tr style="background:#f3f4f6">'
+    + '<th style="padding:4px 10px;text-align:left">Step</th><th style="padding:4px 10px">Status</th>'
+    + '<th style="padding:4px 10px">Rows</th><th style="padding:4px 10px">Time</th>'
+    + '<th style="padding:4px 10px;text-align:left">Error</th></tr>' + rows + '</table>' + next
+    + '<p><a href="' + DASHBOARD_URL + '">Open dashboard</a> &middot; '
+    + '<a href="https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/executions">Apps Script executions</a></p></div>';
+  try {
+    MailApp.sendEmail({ to: STATUS_RECIPIENTS.join(','), subject: subject, htmlBody: html });
+    Logger.log('Status mail sent: ' + subject);
+  } catch (e) {
+    Logger.log('Status mail failed: ' + e.message);
+  }
 }
 
 // ============================================================
 // INDIVIDUAL FUNCTIONS
 // Can also be run/tested separately anytime
 // ============================================================
-function runReferralEffort() { runEffortData('Referral'); }
-function runReferralLeads()  { runLeadData('Referral');   }
+function runReferralEffort() { return runEffortData('Referral'); }
+function runReferralLeads()  { return runLeadData('Referral');   }
 
 
 // ============================================================
@@ -304,7 +401,7 @@ ORDER BY PARSE_DATE('%d/%m/%Y', action_date) DESC
     `;
 
     var rows = runBigQuery(query);
-    if (!rows) { Logger.log('No data returned for Referral effort'); return; }
+    if (!rows) throw new Error('BigQuery returned no rows for Referral effort');
 
     var jsonData = rows.map(function(row) {
       return {
@@ -326,6 +423,7 @@ ORDER BY PARSE_DATE('%d/%m/%Y', action_date) DESC
 
     pushToGitHub(JSON.stringify(jsonData), 'data/referral_effort.json', '📊 Referral effort: ' + formatDate(new Date()));
     Logger.log('✅ data/referral_effort.json — ' + jsonData.length + ' rows in ' + ((new Date()-start)/60000).toFixed(1) + ' min');
+    return { rows: jsonData.length };
 
   }
 }
@@ -462,7 +560,7 @@ FROM MASTER_DATA
     `;
 
     var rows = runBigQuery(query);
-    if (!rows) { Logger.log('No lead data returned for Referral'); return; }
+    if (!rows) throw new Error('BigQuery returned no rows for Referral leads');
 
     // Column order below MUST match the SELECT above -- rows are positional.
     var jsonData = rows.map(function(row) {
@@ -501,6 +599,7 @@ FROM MASTER_DATA
     jsonData = null;
     pushToGitHub(content, 'data/referral_leads.json', '📊 Referral leads: ' + formatDate(new Date()));
     Logger.log('✅ data/referral_leads.json — ' + nRows + ' rows in ' + ((new Date()-start)/60000).toFixed(1) + ' min');
+    return { rows: nRows };
 
   }
 }
